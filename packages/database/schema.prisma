@@ -1,0 +1,557 @@
+// This is your Prisma schema file — SQLite edition for local development
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER SYSTEM ====================
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String?
+  avatar    String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  settings        UserSettings?
+  accounts        Account[]
+  ledgers         Ledger[]
+  transactions    Transaction[]
+  categories      Category[]
+  budgets         Budget[]
+  assets          Asset[]
+  liabilities     Liability[]
+  investments     Investment[]
+  goals           Goal[]
+  memories        AIMemory[]
+  tasks           AITask[]
+  reminders       Reminder[]
+  conversations   AIConversation[]
+  reports         Report[]
+  wealthLevel     WealthLevel?
+  recurringTxns   RecurringTransaction[]
+
+  @@map("users")
+}
+
+model UserSettings {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  aiProvider       String  @default("claude")
+  aiModel          String?
+  aiApiKey         String?
+  aiBaseUrl        String?
+  aiTemperature    Float   @default(0.7)
+  coachPersonality String  @default("warm_rational")
+
+  dailyReminderTime     String  @default("09:00")
+  weeklyReviewDay       Int     @default(0)
+  monthlyReviewDay      Int     @default(1)
+  enablePushNotif       Boolean @default(true)
+  enableEmailNotif      Boolean @default(false)
+  pushSubscription      String?
+
+  theme            String  @default("system")
+  currency         String  @default("CNY")
+  language         String  @default("zh-CN")
+  firstDayOfWeek   Int     @default(1)
+  numberFormat     String  @default("zh-CN")
+
+  monthlyIncome         Float?
+  savingsTargetPct      Float?
+  investmentRiskLevel   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("user_settings")
+}
+
+// ==================== ACCOUNTS ====================
+
+model Account {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  type        String   // CASH | BANK_DEBIT | BANK_CREDIT | ALIPAY | WECHAT | INVESTMENT | CRYPTO | LOAN | OTHER
+  balance     Float    @default(0)
+  currency    String   @default("CNY")
+  institution String?
+  accountNo   String?
+  color       String?
+  icon        String?
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  transactions Transaction[]
+
+  @@map("accounts")
+}
+
+// ==================== LEDGERS ====================
+
+model Ledger {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  color       String?
+  icon        String?
+  isDefault   Boolean  @default(false)
+  isShared    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@map("ledgers")
+}
+
+// ==================== CATEGORIES ====================
+
+model Category {
+  id        String  @id @default(cuid())
+  userId    String?
+  user      User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  icon      String?
+  color     String?
+  type      String  // INCOME | EXPENSE | TRANSFER
+  parentId  String?
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children  Category[] @relation("CategoryTree")
+  sortOrder Int     @default(0)
+  isSystem  Boolean @default(false)
+
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@map("categories")
+}
+
+// ==================== TRANSACTIONS ====================
+
+model Transaction {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerId   String?
+  ledger     Ledger?  @relation(fields: [ledgerId], references: [id])
+  accountId  String?
+  account    Account? @relation(fields: [accountId], references: [id])
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id])
+
+  type        String  // INCOME | EXPENSE | TRANSFER
+  amount      Float
+  currency    String  @default("CNY")
+  title       String
+  description String?
+  notes       String?
+  date        DateTime
+  merchant    String?
+  location    String?
+  tags        String  @default("[]") // JSON array stored as string
+
+  // AI Analysis
+  aiCategoryId    String?
+  aiConfidence    Float?
+  aiAnalysis      String?
+  emotionTag      String? // NECESSARY | OPTIONAL | IMPULSE | HAPPY | INVESTMENT
+  isImpulsive     Boolean?
+  impulsiveReason String?
+
+  source         String  @default("MANUAL") // MANUAL | VOICE | OCR | ALIPAY_IMPORT | WECHAT_IMPORT | BANK_IMPORT | RECURRING
+  receiptUrl     String?
+  importBatchId  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, date])
+  @@index([userId, categoryId])
+  @@index([userId, type])
+  @@map("transactions")
+}
+
+// ==================== BUDGETS ====================
+
+model Budget {
+  id         String  @id @default(cuid())
+  userId     String
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerId   String?
+  ledger     Ledger? @relation(fields: [ledgerId], references: [id])
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id])
+
+  name      String
+  amount    Float
+  spent     Float    @default(0)
+  period    String   // DAILY | WEEKLY | MONTHLY | QUARTERLY | YEARLY
+  startDate DateTime
+  endDate   DateTime?
+  isActive  Boolean  @default(true)
+  alertAt   Float    @default(0.8)
+  color     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("budgets")
+}
+
+// ==================== ASSETS ====================
+
+model Asset {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  type          String   // REAL_ESTATE | VEHICLE | STOCK | FUND | ETF | BOND | CRYPTO | GOLD | CASH | INSURANCE | BUSINESS | COLLECTIBLE | OTHER
+  value         Float
+  currency      String   @default("CNY")
+  description   String?
+  purchaseDate  DateTime?
+  purchasePrice Float?
+  location      String?
+  notes         String?
+  icon          String?
+  color         String?
+  isLiquid      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  history AssetHistory[]
+
+  @@map("assets")
+}
+
+model AssetHistory {
+  id      String   @id @default(cuid())
+  assetId String
+  asset   Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  value   Float
+  date    DateTime
+  note    String?
+
+  @@map("asset_history")
+}
+
+// ==================== LIABILITIES ====================
+
+model Liability {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  type            String   // MORTGAGE | CAR_LOAN | CREDIT_CARD | PERSONAL_LOAN | STUDENT_LOAN | BUSINESS_LOAN | FAMILY_LOAN | OTHER
+  principalAmount Float
+  remainingAmount Float
+  interestRate    Float?
+  monthlyPayment  Float?
+  startDate       DateTime?
+  dueDate         DateTime?
+  lender          String?
+  description     String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  payments LiabilityPayment[]
+
+  @@map("liabilities")
+}
+
+model LiabilityPayment {
+  id          String    @id @default(cuid())
+  liabilityId String
+  liability   Liability @relation(fields: [liabilityId], references: [id], onDelete: Cascade)
+  amount      Float
+  principal   Float?
+  interest    Float?
+  date        DateTime
+  note        String?
+
+  @@map("liability_payments")
+}
+
+// ==================== INVESTMENTS ====================
+
+model Investment {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  type         String   // STOCK | FUND | ETF | BOND | CRYPTO | GOLD | P2P | REAL_ESTATE | SAVINGS | INSURANCE | OTHER
+  symbol       String?
+  market       String?
+  cost         Float
+  currentValue Float
+  currency     String   @default("CNY")
+  quantity     Float?
+  avgPrice     Float?
+  platform     String?
+  description  String?
+  startDate    DateTime
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  records InvestmentRecord[]
+
+  @@map("investments")
+}
+
+model InvestmentRecord {
+  id           String     @id @default(cuid())
+  investmentId String
+  investment   Investment @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  action       String     // BUY | SELL | DIVIDEND | SPLIT | REBALANCE
+  amount       Float
+  price        Float?
+  quantity     Float?
+  fee          Float?
+  date         DateTime
+  note         String?
+
+  @@map("investment_records")
+}
+
+// ==================== GOALS ====================
+
+model Goal {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  targetAmount  Float
+  currentAmount Float    @default(0)
+  currency      String   @default("CNY")
+  deadline      DateTime?
+  category      String   // EMERGENCY_FUND | TRAVEL | EDUCATION | HOUSE | CAR | RETIREMENT | BUSINESS | WEDDING | HEALTH | FAMILY | INVESTMENT | OTHER
+  priority      Int      @default(5)
+  emoji         String?
+  color         String?
+  isAchieved    Boolean  @default(false)
+  achievedAt    DateTime?
+  isArchived    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  contributions GoalContribution[]
+
+  @@map("goals")
+}
+
+model GoalContribution {
+  id     String   @id @default(cuid())
+  goalId String
+  goal   Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  amount Float
+  date   DateTime
+  note   String?
+
+  @@map("goal_contributions")
+}
+
+// ==================== AI MEMORY ====================
+
+model AIMemory {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         String   // PROFILE | FINANCIAL_PROFILE | INCOME_SOURCE | FIXED_EXPENSE | GOAL | HABIT | PREFERENCE | MILESTONE | CONCERN | INSIGHT | RELATIONSHIP | RISK_PROFILE
+  key          String
+  value        String
+  summary      String?
+  importance   Int      @default(5)
+  lastAccessed DateTime @default(now())
+  accessCount  Int      @default(0)
+  expiresAt    DateTime?
+  metadata     String?  // JSON
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, key])
+  @@index([userId, type])
+  @@map("ai_memories")
+}
+
+// ==================== AI TASKS ====================
+
+model AITask {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String   // TRANSACTION_ANALYZE | DAILY_SUMMARY | WEEKLY_REVIEW | MONTHLY_REPORT | BUDGET_ALERT | etc.
+  status      String   @default("PENDING") // PENDING | RUNNING | COMPLETED | FAILED | CANCELLED | SCHEDULED
+  priority    Int      @default(5)
+  title       String
+  description String?
+  payload     String?  // JSON
+  result      String?  // JSON
+  error       String?
+  scheduledAt DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+  retryCount  Int      @default(0)
+  maxRetries  Int      @default(3)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, status])
+  @@map("ai_tasks")
+}
+
+// ==================== AI CONVERSATIONS ====================
+
+model AIConversation {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String?
+  summary      String?
+  messageCount Int      @default(0)
+  isActive     Boolean  @default(true)
+  metadata     String?  // JSON
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  messages AIMessage[]
+
+  @@map("ai_conversations")
+}
+
+model AIMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String         // USER | ASSISTANT | SYSTEM | TOOL
+  content        String
+  reasoning      String?
+  tokensUsed     Int?
+  model          String?
+  provider       String?
+  toolCalls      String?        // JSON
+  toolResults    String?        // JSON
+  metadata       String?        // JSON
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId])
+  @@map("ai_messages")
+}
+
+// ==================== REMINDERS ====================
+
+model Reminder {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String   // BUDGET_ALERT | BILL_DUE | CREDIT_CARD_DUE | GOAL_MILESTONE | SAVINGS_REMINDER | etc.
+  title       String
+  message     String
+  actionUrl   String?
+  scheduledAt DateTime
+  sentAt      DateTime?
+  readAt      DateTime?
+  isSent      Boolean  @default(false)
+  isRead      Boolean  @default(false)
+  isRecurring Boolean  @default(false)
+  cronExpr    String?
+  metadata    String?  // JSON
+  createdAt   DateTime @default(now())
+
+  @@index([userId, isSent])
+  @@index([userId, isRead])
+  @@map("reminders")
+}
+
+// ==================== REPORTS ====================
+
+model Report {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String   // DAILY | WEEKLY | MONTHLY | YEARLY
+  period     String
+  title      String
+  data       String   // JSON
+  aiInsights String?
+  highlights String?  // JSON
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, type, period])
+  @@map("reports")
+}
+
+// ==================== RECURRING TRANSACTIONS ====================
+
+model RecurringTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String
+  amount      Float
+  categoryId  String?
+  accountId   String?
+  title       String
+  description String?
+  cronExpr    String
+  nextDate    DateTime
+  lastDate    DateTime?
+  isActive    Boolean  @default(true)
+  endDate     DateTime?
+  metadata    String?  // JSON
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("recurring_transactions")
+}
+
+// ==================== WEALTH LEVEL ====================
+
+model WealthLevel {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  level        Int    @default(1)
+  title        String @default("财富萌芽")
+  xp           Int    @default(0)
+  nextLevelXp  Int    @default(100)
+
+  loginStreak      Int      @default(0)
+  recordStreak     Int      @default(0)
+  bestRecordStreak Int      @default(0)
+  lastLoginDate    DateTime?
+  lastRecordDate   DateTime?
+
+  totalTransactions  Int   @default(0)
+  totalDaysRecorded  Int   @default(0)
+  savingsRate        Float?
+  netWorth           Float @default(0)
+
+  achievements String @default("[]") // JSON
+
+  updatedAt DateTime @updatedAt
+
+  @@map("wealth_levels")
+}
